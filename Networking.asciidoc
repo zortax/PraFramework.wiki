@@ -1,0 +1,176 @@
+== Serverside
+
+=== The ServerManager
+To create a server just create a new +ServerManager+ instance.There are two constructors available. Both need the IP and the port to bind on, the second one takes two additional booleans (if the server manager should create a command manager and/or a plugin manager). To start the thread that listens on new connections use the +.startServer();+ method:
+[source,java]
+----
+import de.zortax.pra.server.ServerManager;
+
+public class Main {
+
+    public static void main(String[] args) {
+        ServerManager serverManager = new ServerManager("localhost", 12345);
+        // note that startServer() is non-blocking
+        serverManager.startServer();
+    }
+
+}
+----
+
+=== Packets
+The PraFramwork transmits data using a simple packet protocol. These aren't TCP-Packets, just "data structures" that are (de-) serialized and sent automatically. To create your own Packet create a new class that extends +PraPacket+. All fields will be transmitted, as long as they are not excluded using the +transient+ keyword.
+[source,java]
+----
+import de.zortax.pra.network.PraPacket;
+
+import java.util.HashMap;
+
+public class TestPacket extends PraPacket {
+
+    // without getter methods this doesn't really make sense ¯\_(ツ)_/¯
+    private String aString;
+    private String anotherString;
+    private int anInt;
+    private HashMap<String, byte[]> someHashMap;
+
+    private transient String foo = "DON'T SEND ME!";
+
+    public TestPacket(String aString, String anotherString, int anInt, HashMap<String, byte[]> someHashMap) {
+        this.aString = aString;
+        this.anotherString = anotherString;
+        this.anInt = anInt;
+        this.someHashMap = someHashMap;
+    }
+
+}
+----
+
+=== The PacketHandler (Serverside)
+The easiest way to listen for incoming packets is to use a PacketHandler. Create a new class that extends +PacketHandler+. In your constructor give all packet classes you want to listen on to the super constructor (varargs). Then override the +handlePacket(Client client, PraPacket packet)+ method. To listen on all packet types use +PraPacket.class+ as an argument for the super constructor. If your packet handler is listening on multiple you should use +instanceof+ before casting the packet. Use the client parameter to get information about the client that sent the packet, send packets back etc.
+[source,java]
+----
+import de.zortax.pra.network.PraPacket;
+import de.zortax.pra.network.api.Client;
+import de.zortax.pra.network.handler.PacketHandler;
+import de.zortax.pra.network.packets.DataPacket;
+import de.zortax.pra.server.ServerManager;
+
+import java.util.HashMap;
+
+public class SomePacketListener extends PacketHandler {
+
+    public SomePacketListener() {
+        super(DataPacket.class, TestPacket.class);
+    }
+
+    @Override
+    public void handlePacket(Client client, PraPacket packet) {
+
+        if (packet instanceof TestPacket) {
+            TestPacket testPacket = (TestPacket) packet;
+            // Ooops... No getter methods in TestPacket :P
+            ServerManager.getLogger().info("Received TestPacket from " + client.getInetAddress().toString());
+            
+            // send a new TestPacket back
+            client.sendPacket(new TestPacket("blub", "foo", 42, new HashMap<>()));
+
+        } else if (packet instanceof DataPacket) {
+            DataPacket dataPacket = (DataPacket) packet;
+            // do stuff with the instance...
+        }
+
+    }
+
+}
+----
+To register your packet handler on the server manager, use the static +.getServer()+ to get the +PraServer+ instance (this will return +null+ if no server manager was ever created) an then call +.addPacketHandler()+ on it with an instance of your packet handler as argument. You can add as many packet handler as you want.
+To finally stop the server you should use the +.shutdown()+ method.
+[source,java]
+----
+import de.zortax.pra.server.ServerManager;
+import de.zortax.pra.server.net.PraServer;
+
+public class Main {
+
+    public static void main(String[] args) {
+        ServerManager serverManager = new ServerManager("localhost", 12345);
+        PraServer server = ServerManager.getServer();
+
+        server.addPacketHandler(new SomePacketListener());
+
+        serverManager.startServer();
+
+        // do stuff (as nothing in here is blocking the server would be stopped instantly)
+
+        server.shutdown();
+    }
+
+}
+----
+== Clientside
+The client side is even more simple! Just create a new +PraClient+ instance with the server's IP and port as constructor arguments. You can add some meta data (client name and client version) as additional argument. The client will automatically try to connect to the server which might block the thread up to several seconds. You can then use the +.sendPacket()+ method to send packets to the server and the +.close()+ method to close the connection.
+[source,java]
+----
+import de.zortax.pra.client.PraClient;
+
+import java.util.HashMap;
+
+public class ClientMain {
+
+    public static void main(String[] args) {
+
+        PraClient client = new PraClient("127.0.0.1", 12345, "Test Client", "demo-1.0");
+        client.sendPacket(new TestPacket("blu", "random", 7, new HashMap<>()));
+        client.close();
+
+    }
+
+}
+---- 
+=== The PacketHandler (Clientside)
+Using packet handler on the client's side is very similar to the server's side, just override +handlePacket(PraPacket packet)+ instead of +handlePacket(Client client, PraPacket packet)+:
+[source,java]
+----
+import de.zortax.pra.network.PraPacket;
+import de.zortax.pra.network.handler.PacketHandler;
+
+import java.util.Date;
+
+public class ClientSidePacketHandler extends PacketHandler {
+
+    public ClientSidePacketHandler() {
+        super(TestPacket.class);
+    }
+
+    @Override
+    public void handlePacket(PraPacket packet) {
+        // as this handler is only listening on one packet type we can directly cast it
+        TestPacket testPacket = (TestPacket) packet;
+        System.out.println("Received a TestPacket that was created at " + new Date(testPacket.getTimestamp()).toString());
+    }
+
+}
+----
+...and register it using the client's +.addPacketHandler()+ method:
+[source,java]
+----
+import de.zortax.pra.client.PraClient;
+
+import java.util.HashMap;
+
+public class ClientMain {
+
+    public static void main(String[] args) {
+
+        PraClient client = new PraClient("127.0.0.1", 12345, "Test Client", "demo-1.0");
+        client.addPacketHandler(new ClientSidePacketHandler());
+
+        client.sendPacket(new TestPacket("blu", "random", 7, new HashMap<>()));
+
+        // packet handler doesn't make any sense if the connection gets closed instantly
+        //client.close();
+
+    }
+
+}
+----
