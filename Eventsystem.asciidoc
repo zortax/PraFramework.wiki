@@ -1,0 +1,229 @@
+== Listen on Events
+
+=== The EventHandler annotation
+To listen on an event just create a non-static method with one argument of the type of the event to listen on and annotate it with @EventHandler.
+[source,java]
+----
+import de.zortax.pra.network.event.EventHandler;
+import de.zortax.pra.server.ServerManager;
+import de.zortax.pra.server.events.ClientDisconnectedEvent;
+
+public class EventListenerClass {
+
+    @EventHandler
+    public void onClientDisconnect(ClientDisconnectedEvent event) {
+        ServerManager.getLogger().info(event.getClient().getClientName() + " has just disconnected...");
+    }
+
+}
+----
+
+If there are multiple listener methods for one event in your project, you can influence the order in which they'll be called by using event priorities:
+[source,java]
+----
+import de.zortax.pra.network.event.EventHandler;
+import de.zortax.pra.network.event.EventPrio;
+import de.zortax.pra.server.ServerManager;
+import de.zortax.pra.server.events.ClientDisconnectedEvent;
+
+public class EventListenerClass {
+
+    @EventHandler
+    public void onClientDisconnect(ClientDisconnectedEvent event) {
+        ServerManager.getLogger().info(event.getClient().getClientName() + " has just disconnected...");
+    }
+
+    @EventHandler(prio = EventPrio.HIGH)
+    public void onClientDisconnect2(ClientDisconnectedEvent event) {
+        ServerManager.getLogger().info("I get called first!");
+    }
+
+}
+----
+There are 5 different priorities: HIGHEST, HIGH, NORMAL, LOW, LOWEST.
+
+== The EventManager
+To make these listeners work you need to register them first.
+
+*Serverside*
+[source,java]
+----
+import de.zortax.pra.server.ServerManager;
+import de.zortax.pra.server.net.PraServer;
+
+public class Main {
+
+    public static void main(String[] args) {
+        ServerManager serverManager = new ServerManager("localhost", 12345);
+        PraServer server = ServerManager.getServer();
+        
+        serverManager.getEventManager().addListener(new EventListenerClass());
+        
+        serverManager.startServer();
+    }
+
+}
+----
+
+*Clientside*
+[source,java]
+----
+import de.zortax.pra.client.PraClient;
+
+public class ClientMain {
+
+    public static void main(String[] args) {
+
+        PraClient client = new PraClient("127.0.0.1", 12345, "Test Client", "demo-1.0");
+        client.getEventManager().addListener(new EventListenerClass());
+
+    }
+
+}
+----
+
+*Standalone*
+[source,java]
+----
+import de.zortax.pra.network.event.EventManager;
+
+public class Standalone {
+
+    public static void main(String[] args) {
+
+        EventManager eventManager = new EventManager();
+        eventManager.addListener(new EventListenerClass());
+
+    }
+
+}
+----
+
+== Predefined events
+=== Serverside
+
+* *de.zortax.pra.server.events.ClientConnectedEvent*
+
+Gets called when a new client connected to the server.
+
+    Client getClient(): returns the client that just connected
+
+
+* *de.zortax.pra.server.events.ClientDisconnectedEvent*
+
+Gets called when a client disconnected from the server.
+
+    Client getClient(): returns the client that just disconnected
+
+
+=== Client- and Serverside
+
+
+* *de.zortax.pra.network.event.HandledPacketEvent*
+
+Gets called when the client/server received a packet but after the packet handlers received it.
+
+    PraPacket getPacket(): returns the received PraPacket
+    Client getSourceClient(): returns the packet's source client, only works serverside
+
+
+* *de.zortax.pra.network.event.UnhandledPacketEvent*
+
+Gets called when the client/server received a packet but before the packet handlers receive it.
+
+    PraPacket getPacket(): returns the received PraPacket
+    Client getSourceClient(): returns the packet's source client, only works serverside
+    setCancelled(boolean cancelled): if set to true, the packet handlers won't receive the packet
+    boolean isCancelled(): returns true if the current event was already cancelled, false if not
+
+
+* *de.zortax.pra.network.event.PacketSendEvent*
+
+Gets called when a packet is about to being send, cancellable.
+
+    PraPacket getPacket(): returns the packet
+    setPacket(PraPacket): sets the packet
+    Client getTargetClient(): return the target client of the packet (only serverside)
+
+
+* *de.zortax.pra.network.event.PacketPreProcessingEvent*
+
+Gets called when data was received but before it gets deserialized.
+
+    byte[] getRawData(): returns the raw packet data
+    Client getSourceClient(): returns the packet's source client
+    setRawData(byte[]): sets the packet's raw data
+
+== Custom Events
+=== Create a custom event
+To create a custom event just create a new class that implements de.zortax.pra.network.event.*Event*:
+[source,java]
+----
+import de.zortax.pra.network.event.Event;
+
+public class CustomEvent implements Event {
+
+    private String aString;
+
+    public CustomEvent(String aString) {
+        this.aString = aString;
+    }
+
+    public String getAString() {
+        return aString;
+    }
+
+}
+----
+If the event is cancellable, the class should implement de.zortax.pra.network.event.*Cancellable*:
+[source,java]
+----
+import de.zortax.pra.network.event.Cancellable;
+import de.zortax.pra.network.event.Event;
+
+public class CustomEvent implements Event, Cancellable {
+
+    private String aString;
+    private boolean cancelled;
+
+    public CustomEvent(String aString) {
+        this.aString = aString;
+    }
+
+    public String getAString() {
+        return aString;
+    }
+
+    @Override
+    public void setCancelled(boolean cancelled) {
+        this.cancelled = cancelled;
+    }
+
+    @Override
+    public boolean isCancelled() {
+        return cancelled;
+    }
+}
+----
+=== Fire the event
+To fire the event and call the listeners, create an instance of your custom event and use the event manager's callEvent method.
+[source,java]
+----
+import de.zortax.pra.network.event.EventManager;
+
+public class Standalone {
+
+    public static void main(String[] args) {
+
+        EventManager eventManager = new EventManager();
+        eventManager.addListener(new EventListenerClass());
+
+        CustomEvent event = new CustomEvent("foo");
+        eventManager.callEvent(event);
+        if (!event.isCancelled())
+            System.out.println("The event wasn't cancelled!");
+
+    }
+
+}
+----
