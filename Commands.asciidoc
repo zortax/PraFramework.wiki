@@ -1,0 +1,137 @@
+== Use the Pra command manager
+If you want to create command line commands for your program, you can use the CommandManager from this framework.
+
+=== Serverside
+To use the command manage on the server side part of your application, just pass 'true' as third argument to the server manager. It will then create a command manager automatically for you. If you want to listen to input from 'System.in', just call the startInputThread() method to start a thread that'll do so automatically.
+[source,java]
+----
+import de.zortax.pra.server.ServerManager;
+import de.zortax.pra.server.command.CommandManager;
+
+public class Server {
+
+    public static void main(String[] args) {
+        ServerManager serverManager = new ServerManager("localhost", 12345, true, false);
+
+        CommandManager commandManager = serverManager.getCommandManager();
+
+        serverManager.startServer();
+        commandManager.startInputThread();
+
+    }
+
+}
+----
+
+=== Clientside/Standalone
+To use the command manager in an application that is not using the pra networking features or in the client side part, you can just create a new instance of 'CommandManager'.
+[source,java]
+----
+import de.zortax.pra.server.command.CommandManager;
+
+public class Standalone {
+
+    public static void main(String[] args) {
+        CommandManager commandManager = new CommandManager();
+        commandManager.startInputThread();
+    }
+
+}
+----
+
+== Execute commands programmatically
+To execute commands programmatically just use the command manager's execute() method. The execute method needs to arguments: a command sender and a string which includes the command and all the arguments. The command sender defines which permissions the sender will have and how messages will be send back to the sender from the command. If you want to execute commands exactly as if they were typed into the console (all permissions, display output using the logger), you can just use ConsoleSender.instance as command sender implementation/instance.
+[source,java]
+----
+import de.zortax.pra.server.command.CommandManager;
+import de.zortax.pra.server.command.ConsoleSender;
+
+public class Standalone {
+
+    public static void main(String[] args) {
+        CommandManager commandManager = new CommandManager();
+        commandManager.startInputThread();
+        commandManager.execute(ConsoleSender.instance, "help");
+    }
+
+}
+----
+
+=== Create an own command sender implementation
+If you want to create a own command sender implementation (because you want the output to be sent somewhere else e.g.), just let a class implement the 'CommandSender' interface.
+[source,java]
+----
+import de.zortax.pra.server.command.CommandSender;
+
+import java.util.logging.Level;
+
+public class CustomCommandSender implements CommandSender {
+
+    @Override
+    public boolean hasPermission(String permission) {
+        // Do whatever you want, except the permission "super-god-mode" is needed!
+        return !permission.equals("super-god-mode");
+    }
+
+    @Override
+    public String getName() {
+        return "RANDOM-SENDER-9000";
+    }
+
+    @Override
+    public void sendMessage(String message) {
+        // nothing special, just write the message into System.out
+        System.out.println(message);
+    }
+
+    @Override
+    public void sendMessage(Level level, String message) {
+        // this method just calls sendMessage(message) if not overwritten
+        sendMessage(message);
+    }
+}
+----
+You can then create an instance of the class and pass it to the command manager's execute method.
+
+== Create commands
+To create a command you need to add a static method to any class annotated with PraCommand. Within this annotation you should at least specify 'name', 'usage' and 'description'. The method have two parameters: command sender and a string array (the arguments).
+[source,java]
+----
+import de.zortax.pra.server.command.CommandSender;
+import de.zortax.pra.server.command.PraCommand;
+
+import java.util.logging.Level;
+
+public class TestCommand {
+
+    @PraCommand(name = "test", usage =  "test [foo]", description = "just a test command")
+    public static void onCommand(CommandSender sender, String[] args) {
+        // send the sender his arguments
+        for (String arg : args)
+            sender.sendMessage(Level.INFO, arg);
+    }
+
+}
+----
+The PraCommand annotation also includes the following options:
+
+* permission (default: "none")
+* minArgs (default: -1 / no limitation)
+* maxArgs (default: -1 / no limitation)
+* async (default: false, not implemented yet)
+
+You should then pass the class the this method is in to the command manager's addCommand method.
+[source,java]
+----
+import de.zortax.pra.server.command.CommandManager;
+
+public class Standalone {
+
+    public static void main(String[] args) {
+        CommandManager commandManager = new CommandManager();
+        commandManager.addCommand(TestCommand.class);
+        commandManager.startInputThread();
+    }
+
+}
+----
