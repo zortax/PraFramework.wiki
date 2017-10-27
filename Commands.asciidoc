@@ -120,7 +120,7 @@ The PraCommand annotation also includes the following options:
 * maxArgs (default: -1 / no limitation)
 * async (default: false, not implemented yet)
 
-You should then pass the class the this method is in to the command manager's addCommand method.
+You should then pass the class this method is in to the command manager's addCommand method.
 [source,java]
 ----
 import de.zortax.pra.server.command.CommandManager;
